@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "kind": "web",
+  "setup": [],
+  "start": [
+    "sh",
+    "-c",
+    "[ \"$1\" = 127.0.0.1 ] || exit 2\npython3.11 -B -m workbench.http --database .pointwise-rehearsal.sqlite3 seed >/dev/null && exec python3.11 -B -m workbench.http --database .pointwise-rehearsal.sqlite3 serve --port \"$2\"",
+    "pointwise",
+    "${POINTWISE_HOST}",
+    "${POINTWISE_PORT}"
+  ],
+  "readiness_path": "/rehearsals/new",
+  "verify": [
+    "python3.11",
+    "-B",
+    "check_project.py"
+  ],
+  "demo": [
+    "python3.11",
+    "-B",
+    "-m",
+    "examples.demo"
+  ]
+}

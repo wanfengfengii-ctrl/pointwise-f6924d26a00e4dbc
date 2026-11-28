@@ -1,10 +1,12 @@
 from pathlib import Path
 
+from effects.batching import submit_batch
 from effects.projection import EffectProjection
 from effects.sampling import sample
 from effects.setting import set_color
 from effects.withdrawal import withdraw
 from record.actions import ActionRecord
+from record.batches import BatchOutcome, BatchRow
 from record.recap import RehearsalRecap
 from record.receipts import ActionReceipt, lookup
 from record.repository import RecordRepository
@@ -58,6 +60,10 @@ class Application:
     def sample(self, number: str, target: str, source_action_id: int) -> ActionRecord:
         with self.database.write() as connection:
             return sample(*_repositories(connection), number, target, source_action_id)
+
+    def submit_batch(self, number: str, rows: tuple[BatchRow, ...]) -> tuple[BatchOutcome, ...]:
+        with self.database.write() as connection:
+            return submit_batch(*_repositories(connection), number, rows)
 
     def withdraw(self, number: str, action_id: int) -> EffectProjection:
         with self.database.write() as connection:

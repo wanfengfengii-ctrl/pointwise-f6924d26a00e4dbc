@@ -5,9 +5,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+from effects.batching import BatchRejected
 from effects.sampling import SamplingRejected
 from effects.setting import SettingRejected
 from effects.withdrawal import WithdrawalRejected
+from record.batches import BatchRow
 from record.receipts import ActionNotFound
 from rehearsal.admission import RehearsalClosed, RehearsalNotFound
 from rehearsal.closing import RecapNotReady
@@ -15,8 +17,12 @@ from rehearsal.opening import OpeningRejected
 from scene.intake import SceneInputError, parse_scene_form
 from scene.publication import PublicationRejected
 from workbench.application import Application, build_application
-from workbench.feedback import accepted_feedback, rejected_feedback
-from workbench.forms import FormError, parse_form, parse_sample_form, positive_number, required
+from workbench.feedback import (
+    accepted_batch, accepted_feedback, rejected_batch, rejected_feedback, BatchRowFeedback,
+)
+from workbench.forms import (
+    FormError, parse_batch_rows, parse_form, parse_sample_form, positive_number, required,
+)
 from workbench.pages import render_error, render_opening, render_preview, render_recap, render_receipt, render_scene_input
 
 
@@ -91,6 +97,8 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
                 self._open(fields)
             elif path in ('/set', '/sample', '/withdraw'):
                 self._change_effect(path, fields)
+            elif path == '/batches':
+                self._submit_batch(fields)
             elif path == '/close':
                 self._send(200, render_recap(self.application.close_session(required(fields, 'rehearsal'))))
             else:
@@ -146,6 +154,39 @@ class WorkbenchHandler(BaseHTTPRequestHandler):
             status = {RehearsalClosed: 409, SettingRejected: 422, WithdrawalRejected: 404}[type(exc)]
             feedback = rejected_feedback(str(exc), choice, target)
         self._send(status, render_preview(self.application.preview(number), feedback))
+
+    def _submit_batch(self, fields: dict[str, str]) -> None:
+        number = required(fields, 'rehearsal')
+        rows: tuple[BatchRow, ...] = parse_batch_rows(fields.get('rows', ''))
+        try:
+            outcomes = self.application.submit_batch(number, rows)
+        except BatchRejected as exc:
+            self._send_batch_rejection(number, rows, exc.status, str(exc), exc.row)
+        except (RehearsalClosed, RehearsalNotFound) as exc:
+            status = 409 if isinstance(exc, RehearsalClosed) else 404
+            self._send_batch_rejection(number, rows, status, str(exc), None)
+        else:
+            feedback = accepted_batch(
+                '整组试色已受理。',
+                tuple(BatchRowFeedback(outcome.name, outcome.action_id) for outcome in outcomes),
+            )
+            self._send(200, render_preview(self.application.preview(number), batch=feedback))
+
+    def _send_batch_rejection(
+        self, number: str, rows: tuple[BatchRow, ...], status: int, message: str, row: str | None,
+    ) -> None:
+        problems = {item.name: '' for item in rows}
+        if row is not None and row in problems:
+            problems[row] = message
+        feedback = rejected_batch(
+            message, tuple(BatchRowFeedback(name, None, problem) for name, problem in problems.items()),
+        )
+        try:
+            view = self.application.preview(number)
+        except RehearsalNotFound:
+            self._send(status, render_error(message))
+            return
+        self._send(status, render_preview(view, batch=feedback))
 
 
 def serve(application: Application, port: int = 8000) -> ThreadingHTTPServer:

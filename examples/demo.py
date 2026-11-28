@@ -67,6 +67,33 @@ def main():
             print(f'旧单 HTTP {rejected.status}，所选原试色 #{b1}。新取样 #{active_id} 来自 #{b2}。')
             print('收场灯色 ' + json.dumps(recap.colors(), ensure_ascii=False))
 
+        batch_app = build_application(Path(root) / 'batch.sqlite3')
+        batch_app.initialize(SAMPLE)
+        with running_browser(batch_app) as browser:
+            batch_number = 'batch-run'
+            page = browser.open(batch_number, revision.revision_id)
+            prior = browser.submit(page.forms['set-B'], color='blue')
+            self_batch = browser.submit(
+                prior.forms['batch'], rows='r1 | B | row r3\nr2 | B | set red\nr3 | C | row r2',
+            )
+            verify(self_batch.status, 200)
+            ids = {name: int(self_batch.nodes[f'batch-row-{name}']['data-action']) for name in ('r1', 'r2', 'r3')}
+            verify(self_batch.colors(), {'A': 'white', 'B': 'red', 'C': 'red'})
+            r1_receipt = browser.receipt(batch_number, ids['r1']).nodes['receipt']
+            r3_receipt = browser.receipt(batch_number, ids['r3']).nodes['receipt']
+            verify(int(r1_receipt['data-source']), ids['r3'])
+            verify(int(r3_receipt['data-source']), ids['r2'])
+            recap = browser.submit(self_batch.forms['close'])
+            verify(recap.status, 200)
+            verify(recap.lamps['B']['data-action'], str(ids['r2']))
+            verify(recap.lamps['B']['data-source'], '')
+            verify(recap.lamps['C']['data-action'], str(ids['r3']))
+            verify(recap.lamps['C']['data-source'], str(ids['r2']))
+            print('整组逐行原号 ' + json.dumps(ids, ensure_ascii=False))
+            print(f"r1 取样来源 #{ids['r3']}，r3 取样来源 #{ids['r2']}；"
+                  f"收场 B 记 #{recap.lamps['B']['data-action']}，C 记 #{recap.lamps['C']['data-action']}"
+                  f"（来 #{recap.lamps['C']['data-source']}）。")
+
 
 if __name__ == '__main__':
     main()

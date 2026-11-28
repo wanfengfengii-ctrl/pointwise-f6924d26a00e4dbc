@@ -42,6 +42,7 @@ python3.11 -B -m examples.demo
 | `GET /preview` | `rehearsal` | 200，当前或收场校样 |
 | `POST /set` | `rehearsal`, `lamp`, `color` | 200，原号及更新校样 |
 | `POST /sample` | `rehearsal`, `target`, `source_action_id` | 200，原号及更新校样 |
+| `POST /batches` | `rehearsal`, `rows` | 200，逐行原号及更新校样 |
 | `POST /withdraw` | `rehearsal`, `action_id` | 200，撤销反馈及更新校样 |
 | `GET /receipt` | `rehearsal`, `action_id` | 200，原动作、直接来源及当前状态 |
 | `POST /close` | `rehearsal` | 200，固定收场单，再次提交可复领 |
@@ -53,4 +54,6 @@ python3.11 -B -m examples.demo
 
 一场排练只读取开场时绑定的布景版。正式动作有唯一原号及场内受理序，人工设色无父来源，取样固定引用同场较早的直接来源。受理时检查其效力及目标灯对具名色样的许可。对固定版、动作序列和撤销事实按受理序计算灯效。已撤动作及以失效动作为来源的后继均失效，各灯显示最后一个仍有效的动作，无有效动作则显示底色。再次撤下已失效动作维持原状。覆盖改变显示，旧动作可以继续有效。相同 RGB 或相同具名色的多次设色仍各有原号。
 
-`Application` 提供 `publish`、`open_session`、`preview`、`set_color`、`sample`、`withdraw`、`lookup`、`close_session` 和 `recap`。`scene.intake` 提供发行输入解析。`effects.projection.project_effects` 可直接用固定版、场内有序动作及撤销事实计算结果。HTTP 校样、按号查领与收场共用该计算。收场事务同时保存每灯色样、显示值、原动作和直接来源并关闭写入。
+整组试色单的每行独立成笔动作，原号按单上行序取得，可引用本场已有动作原号或单上具名行（允许引用后行）。来源成环、缺源、旧来源失效或目标灯不允许该色样时整组退回，不留新增动作；同组同灯以单上最后一条仍有效的试色为准。取样回执记录实际直接来源，撤下来源行时其后继随即失效。
+
+`Application` 提供 `publish`、`open_session`、`preview`、`set_color`、`sample`、`submit_batch`、`withdraw`、`lookup`、`close_session` 和 `recap`。`scene.intake` 提供发行输入解析。`effects.projection.project_effects` 可直接用固定版、场内有序动作及撤销事实计算结果。HTTP 校样、按号查领与收场共用该计算。收场事务同时保存每灯色样、显示值、原动作和直接来源并关闭写入。

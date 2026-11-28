@@ -1,14 +1,29 @@
-"""Run this project's full unittest suite from the repository root."""
+"""Run this project's full unittest suite from the repository root.
+
+Besides the original regression in ``tests/`` this also loads the batch
+rehearsal business assertions in ``examples.batch_checks`` so a single entry
+point covers both.  Any failure makes the process exit non-zero.
+"""
+import importlib
 import sys
 import unittest
 
 
+def build_suite():
+    loader = unittest.defaultTestLoader
+    suite = loader.discover('tests', top_level_dir='.')
+    for module_name in ('examples.batch_checks',):
+        module = importlib.import_module(module_name)
+        suite.addTests(loader.loadTestsFromModule(module))
+    return suite
+
+
 def main():
-    suite = unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+    suite = build_suite()
     if suite.countTestCases():
         result = unittest.TextTestRunner(verbosity=2).run(suite)
     else:
-        print('No tests discovered in tests/', file=sys.stderr)
+        print('No tests discovered in tests/ or examples/batch_checks.', file=sys.stderr)
         result = unittest.TestResult()
     for status, failed_cases in (
         ('FAIL', (test for test, _ in result.failures)),

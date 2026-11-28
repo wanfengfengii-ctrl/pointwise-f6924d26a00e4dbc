@@ -4,7 +4,7 @@ from urllib.parse import urlencode
 from record.actions import SAMPLING
 from record.recap import RehearsalRecap
 from record.receipts import ActionReceipt
-from workbench.feedback import SubmissionFeedback
+from workbench.feedback import BatchFeedback, SubmissionFeedback
 from workbench.forms import sample_choice_fields
 from workbench.preview import Preview, PreviewLamp
 
@@ -154,8 +154,38 @@ def _effect_table(rows: str, writable: bool = False) -> str:
             f'{operation}</tr></thead><tbody>{rows}</tbody></table></div>')
 
 
-def render_preview(view: Preview, feedback: SubmissionFeedback | None = None) -> str:
+def _batch_form(view: Preview) -> str:
+    scope = _hidden('rehearsal', view.rehearsal)
+    return f'''<form id="batch" action="/batches" method="post">{scope}
+<p><label for="batch-rows">整组试色单，每行填写 行名 | 目标灯 | 试色方式（set 色样 / action 原号 / row 行名）</label></p>
+<textarea id="batch-rows" name="rows" rows="5" required placeholder="r1 | B | row r3"></textarea>
+<p><button type="submit">确认整组试色</button></p></form>'''
+
+
+def _batch_results(batch: BatchFeedback, rehearsal: str) -> str:
+    role = 'alert' if batch.status == 'rejected' else 'status'
+    rows = []
+    for row in batch.rows:
+        label = f'第 {escape(row.name)} 行'
+        if row.problem:
+            rows.append(f'<li id="batch-row-{escape(row.name)}" data-action="">'
+                        f'{label}：{escape(row.problem)}</li>')
+        elif row.action_id is None:
+            rows.append(f'<li id="batch-row-{escape(row.name)}" data-action="">'
+                        f'{label}：未受理</li>')
+        else:
+            action = _receipt_link(rehearsal, row.action_id, '')
+            rows.append(f'<li id="batch-row-{escape(row.name)}" data-action="{_number(row.action_id)}">'
+                        f'{label} → 动作 {action}</li>')
+    return (f'<div id="batch-feedback" class="notice" role="{role}" data-status="{batch.status}">'
+            f'{escape(batch.message)}<ul>{"".join(rows)}</ul></div>')
+
+
+def render_preview(
+    view: Preview, feedback: SubmissionFeedback | None = None, batch: BatchFeedback | None = None,
+) -> str:
     notice = '' if feedback is None else _render_feedback(feedback, view.rehearsal)
+    batch_notice = '' if batch is None else _batch_results(batch, view.rehearsal)
     rows = ''.join(_effect_row(
         view.rehearsal, lamp.lamp, lamp.label, lamp.color.key, lamp.color.label, lamp.color.rgb,
         lamp.action_id, lamp.source_action_id, None if view.closed else _lamp_forms(view, lamp),
@@ -164,11 +194,13 @@ def render_preview(view: Preview, feedback: SubmissionFeedback | None = None) ->
     if view.closed:
         recap = _url('/recap', rehearsal=view.rehearsal)
         close = f'<p><a href="{recap}">领取收场单</a></p>'
+        batch_form = ''
     else:
         scope = _hidden('rehearsal', view.rehearsal)
         close = f'<form id="close" action="/close" method="post">{scope}<button type="submit">收场</button></form>'
+        batch_form = _batch_form(view)
     state = 'closed' if view.closed else 'open'
-    return _page(f'排练 {view.rehearsal}', f'''{notice}
+    return _page(f'排练 {view.rehearsal}', f'''{notice}{batch_notice}
 <section id="preview" data-rehearsal="{escape(view.rehearsal)}" data-revision="{view.revision_id}"
  data-state="{state}" data-action-count="{view.action_count}">
 <p>{escape(view.scene_name)} · 第 {view.revision_id} 版 · {'已收场' if view.closed else '在排'} · 正式动作 {view.action_count} 笔
@@ -176,6 +208,7 @@ def render_preview(view: Preview, feedback: SubmissionFeedback | None = None) ->
 {_effect_table(rows, not view.closed)}
 <form id="lookup" action="/receipt" method="get">{_hidden('rehearsal', view.rehearsal)}
 <label>动作原号 <input type="number" min="1" name="action_id" required></label><button type="submit">查领</button></form>
+{batch_form}
 {close}</section>''')
 
 

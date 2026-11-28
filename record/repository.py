@@ -23,9 +23,10 @@ class RecordRepository:
                 UNIQUE (rehearsal, sequence),
                 UNIQUE (rehearsal, action_id),
                 FOREIGN KEY (rehearsal, source_action_id)
-                    REFERENCES effect_actions(rehearsal, action_id),
+                    REFERENCES effect_actions(rehearsal, action_id)
+                    DEFERRABLE INITIALLY DEFERRED,
                 CHECK ((kind = 'set' AND source_action_id IS NULL) OR
-                       (kind = 'sample' AND source_action_id IS NOT NULL AND source_action_id < action_id))
+                       (kind = 'sample' AND source_action_id IS NOT NULL))
             )
         ''')
         self.connection.execute('''
@@ -50,11 +51,30 @@ class RecordRepository:
             'SELECT COALESCE(MAX(sequence), 0) + 1 FROM effect_actions WHERE rehearsal = ?',
             (rehearsal,),
         ).fetchone()[0]
-        cursor = self.connection.execute('''
-            INSERT INTO effect_actions (rehearsal, sequence, kind, lamp, color, source_action_id)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ''', (rehearsal, sequence, kind, lamp, color, source_action_id))
-        return ActionRecord(cursor.lastrowid, rehearsal, sequence, kind, lamp, color, source_action_id)
+        return self.insert_action(rehearsal, sequence, kind, lamp, color, source_action_id)
+
+    def insert_action(
+        self, rehearsal: str, sequence: int, kind: str, lamp: str, color: str,
+        source_action_id: int | None, action_id: int | None = None,
+    ) -> ActionRecord:
+        if action_id is None:
+            cursor = self.connection.execute('''
+                INSERT INTO effect_actions (rehearsal, sequence, kind, lamp, color, source_action_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            ''', (rehearsal, sequence, kind, lamp, color, source_action_id))
+            action_id = cursor.lastrowid
+        else:
+            self.connection.execute('''
+                INSERT INTO effect_actions
+                    (action_id, rehearsal, sequence, kind, lamp, color, source_action_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (action_id, rehearsal, sequence, kind, lamp, color, source_action_id))
+        return ActionRecord(action_id, rehearsal, sequence, kind, lamp, color, source_action_id)
+
+    def next_action_id(self) -> int:
+        return self.connection.execute(
+            'SELECT COALESCE(MAX(action_id), 0) + 1 FROM effect_actions',
+        ).fetchone()[0]
 
     def append_withdrawal(self, fact: WithdrawalFact) -> None:
         self.connection.execute(
